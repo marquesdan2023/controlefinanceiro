@@ -1137,5 +1137,241 @@ function iniciarApp() {
   } catch { localStorage.removeItem('fb_config_financeiro'); }
 })();
 </script>
+<!-- ===== KPIs CLICÁVEIS (bloco independente) ===== -->
+<style>
+  .summary-card { cursor: pointer; transition: transform .15s, box-shadow .15s; }
+  .summary-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  #kpi-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 99999; display: none; align-items: center; justify-content: center; padding: 16px; }
+  #kpi-overlay.aberto { display: flex; }
+  #kpi-box { background: var(--surface, #1a1d27); color: var(--text, #e8eaf0); border: 1px solid var(--border, #2e3248); border-radius: 14px; width: 100%; max-width: 640px; max-height: 85vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+  #kpi-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--border, #2e3248); }
+  #kpi-head h3 { margin: 0 0 4px; font-size: 1.1rem; }
+  #kpi-head .kpi-mes { color: var(--text-muted, #7a7f9a); font-size: .85rem; }
+  #kpi-total { font-size: 1.4rem; font-weight: 700; margin-top: 8px; }
+  #kpi-aviso { margin-top: 8px; font-size: .78rem; color: #f5c842; display: none; }
+  #kpi-corpo { padding: 8px 20px; overflow-y: auto; flex: 1; }
+  .kpi-item { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border, #2e3248); }
+  .kpi-item:last-child { border-bottom: none; }
+  .kpi-item .kpi-dia { color: var(--text-muted, #7a7f9a); font-size: .8rem; min-width: 44px; }
+  .kpi-item .kpi-desc { font-weight: 600; }
+  .kpi-item .kpi-sub { font-size: .78rem; color: var(--text-muted, #7a7f9a); margin-top: 2px; }
+  .kpi-item .kpi-obs { font-size: .8rem; font-weight: 700; color: #1e3a8a; margin-top: 2px; }
+  :root:not(.light) .kpi-item .kpi-obs { color: #7aa2ff; }
+  .kpi-item .kpi-val { font-weight: 700; white-space: nowrap; text-align: right; }
+  .kpi-vazio { padding: 24px 0; text-align: center; color: var(--text-muted, #7a7f9a); }
+  .kpi-linha { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border, #2e3248); }
+  .kpi-linha.total { font-weight: 700; border-bottom: none; font-size: 1.05rem; }
+  #kpi-rodape { padding: 12px 20px; border-top: 1px solid var(--border, #2e3248); text-align: right; }
+  #kpi-fechar { background: var(--surface2, #222535); color: var(--text, #e8eaf0); border: 1px solid var(--border, #2e3248); border-radius: 8px; padding: 8px 18px; cursor: pointer; font-family: inherit; font-size: .95rem; }
+  .kpi-verde { color: #2dd4a0; } .kpi-verm { color: #f06a6a; } .kpi-amar { color: #f5c842; } .kpi-azul { color: #5b8cff; }
+</style>
+
+<div id="kpi-overlay">
+  <div id="kpi-box">
+    <div id="kpi-head">
+      <h3 id="kpi-titulo"></h3>
+      <div class="kpi-mes" id="kpi-mes"></div>
+      <div id="kpi-total"></div>
+      <div id="kpi-aviso"></div>
+    </div>
+    <div id="kpi-corpo"></div>
+    <div id="kpi-rodape"><button id="kpi-fechar">Fechar</button></div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const MESES = ['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const semAcento = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const brl = v => (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const fmtDia = d => d ? d.split('-').reverse().slice(0, 2).join('/') : '';
+const diaEf = t => (t.pago && t.dataPagamento) ? t.dataPagamento : (t.dataPrevista || t.data);
+
+let kpiDb = null;
+function getDb() {
+  if (kpiDb) return kpiDb;
+  const cfg = JSON.parse(localStorage.getItem('fb_config_financeiro') || 'null');
+  if (!cfg) throw new Error('Firebase não configurado');
+  const app = getApps().find(a => a.name === 'kpi') || initializeApp(cfg, 'kpi');
+  kpiDb = getFirestore(app);
+  return kpiDb;
+}
+
+function mesVisivel() {
+  let el = document.getElementById('month-label');
+  const ok = e => e && /^[a-z]+\s+\d{4}$/.test(semAcento(e.textContent)) && MESES.includes(semAcento(e.textContent).split(/\s+/)[0]);
+  if (!ok(el)) el = Array.from(document.querySelectorAll('header *, .month-nav *, span, div')).find(e => e.children.length === 0 && ok(e));
+  if (!el) return null;
+  const m = semAcento(el.textContent).match(/([a-z]+)\s+(\d{4})/);
+  return { key: `${m[2]}-${String(MESES.indexOf(m[1]) + 1).padStart(2, '0')}`, nome: el.textContent.trim() };
+}
+
+function tipoCard(label) {
+  const l = semAcento(label.replace(/\(.*?\)/g, ''));
+  if (l.includes('caixa inicial')) return 'caixa';
+  if (l.includes('total recebido')) return 'recebido';
+  if (l.includes('a receber')) return 'areceber';
+  if (l.includes('contas pagas')) return 'pagas';
+  if (l.includes('contas pendentes')) return 'pendentes';
+  if (l.includes('saldo real') || l.includes('saldo atual')) return 'saldoreal';
+  if (l.includes('saldo previsto')) return 'saldoprev';
+  return null;
+}
+
+async function carregarMes(key) {
+  const db = getDb();
+  const [snapF, snapC] = await Promise.all([
+    getDocs(collection(db, 'financeiro')),
+    getDocs(collection(db, 'caixa'))
+  ]);
+  const itens = [];
+  snapF.forEach(d => {
+    const t = { id: d.id, ...d.data() };
+    const dia = diaEf(t);
+    if (dia && dia.substring(0, 7) === key) { t._dia = dia; itens.push(t); }
+  });
+  itens.sort((a, b) => a._dia.localeCompare(b._dia) || (a.desc || '').localeCompare(b.desc || ''));
+  let caixa = 0;
+  snapC.forEach(d => { if (d.id === key || d.data().monthKey === key) caixa = Number(d.data().valor) || 0; });
+  const soma = l => l.reduce((s, t) => s + (Number(t.valor) || 0), 0);
+  const recebidos = itens.filter(t => t.tipo === 'entrada' && t.pago);
+  const aReceber  = itens.filter(t => t.tipo === 'entrada' && !t.pago);
+  const pagas     = itens.filter(t => t.tipo === 'saida' && t.pago);
+  const pendentes = itens.filter(t => t.tipo === 'saida' && !t.pago);
+  const gastos    = itens.filter(t => t.tipo === 'gasto');
+  const saldoReal = caixa + soma(recebidos) - soma(pagas) - soma(gastos);
+  const saldoPrev = saldoReal + soma(aReceber) - soma(pendentes);
+  return { caixa, recebidos, aReceber, pagas, pendentes, gastos, soma, saldoReal, saldoPrev };
+}
+
+function linhaItem(t, cor, status) {
+  const parcela = (t.desc || '').match(/\(\d+\/\d+\)/);
+  const sub = [status, t.cat ? '🏷️ ' + t.cat : ''].filter(Boolean).join(' · ');
+  return `<div class="kpi-item">
+    <div style="display:flex;gap:10px;">
+      <div class="kpi-dia">${fmtDia(t._dia)}</div>
+      <div>
+        <div class="kpi-desc">${esc(t.desc)}</div>
+        ${sub ? `<div class="kpi-sub">${esc(sub)}</div>` : ''}
+        ${t.obs ? `<div class="kpi-obs">${esc(t.obs)}</div>` : ''}
+      </div>
+    </div>
+    <div class="kpi-val ${cor}">${brl(Number(t.valor) || 0)}</div>
+  </div>`;
+}
+
+function listaOuVazio(lista, cor, rotulo) {
+  if (!lista.length) return '<div class="kpi-vazio">Nenhum lançamento neste mês.</div>';
+  return lista.map(t => linhaItem(t, cor, rotulo(t))).join('');
+}
+
+function linhasResumo(rows) {
+  return rows.map(r => `<div class="kpi-linha ${r.total ? 'total' : ''}">
+    <span>${esc(r.l)}</span><span class="${r.c || ''}">${brl(r.v)}</span></div>`).join('');
+}
+
+function abrir(tipo, mes, valorCard) {
+  document.getElementById('kpi-overlay').classList.add('aberto');
+  document.getElementById('kpi-mes').textContent = mes.nome;
+  document.getElementById('kpi-corpo').innerHTML = '<div class="kpi-vazio">Carregando…</div>';
+  document.getElementById('kpi-total').textContent = '';
+  document.getElementById('kpi-aviso').style.display = 'none';
+  const titulos = { caixa:'💵 Caixa inicial', recebido:'✅ Total recebido', areceber:'⏳ A receber', pagas:'💸 Contas pagas', pendentes:'🕒 Contas pendentes', saldoreal:'🏦 Saldo real (em conta)', saldoprev:'🔮 Saldo previsto' };
+  document.getElementById('kpi-titulo').textContent = titulos[tipo];
+
+  carregarMes(mes.key).then(d => {
+    let total, cor, corpo;
+    const st = t => t.pago ? '✓ ' + (t.dataPagamento ? 'pago em ' + fmtDia(t.dataPagamento) : 'pago') : '';
+    switch (tipo) {
+      case 'caixa':
+        total = d.caixa; cor = 'kpi-azul';
+        corpo = '<div class="kpi-vazio">Valor com que o mês começou.<br>Para alterar, use o campo de caixa do mês.</div>';
+        break;
+      case 'recebido':
+        total = d.soma(d.recebidos); cor = 'kpi-verde';
+        corpo = listaOuVazio(d.recebidos, 'kpi-verde', st); break;
+      case 'areceber':
+        total = d.soma(d.aReceber); cor = 'kpi-amar';
+        corpo = listaOuVazio(d.aReceber, 'kpi-amar', t => t.dataPrevista ? 'previsto ' + fmtDia(t.dataPrevista) : 'vence ' + fmtDia(t.data)); break;
+      case 'pagas':
+        total = d.soma(d.pagas); cor = 'kpi-verm';
+        corpo = listaOuVazio(d.pagas, 'kpi-verm', st); break;
+      case 'pendentes':
+        total = d.soma(d.pendentes); cor = 'kpi-amar';
+        corpo = listaOuVazio(d.pendentes, 'kpi-amar', t => t.dataPrevista ? 'pretendo pagar ' + fmtDia(t.dataPrevista) : 'vence ' + fmtDia(t.data)); break;
+      case 'saldoreal':
+        total = d.saldoReal; cor = total < 0 ? 'kpi-verm' : 'kpi-verde';
+        corpo = linhasResumo([
+          { l: 'Caixa inicial', v: d.caixa },
+          { l: '+ Total recebido', v: d.soma(d.recebidos), c: 'kpi-verde' },
+          { l: '− Contas pagas', v: -d.soma(d.pagas), c: 'kpi-verm' },
+          { l: '− Gastos', v: -d.soma(d.gastos), c: 'kpi-verm' },
+          { l: '= Saldo real', v: d.saldoReal, total: true, c: cor }
+        ]) + (d.gastos.length ? '<div class="kpi-sub" style="margin:14px 0 4px;">Gastos do mês</div>' + d.gastos.map(t => linhaItem(t, 'kpi-verm', '')).join('') : '');
+        break;
+      case 'saldoprev':
+        total = d.saldoPrev; cor = total < 0 ? 'kpi-verm' : 'kpi-verde';
+        corpo = linhasResumo([
+          { l: 'Saldo real', v: d.saldoReal, c: d.saldoReal < 0 ? 'kpi-verm' : 'kpi-verde' },
+          { l: '+ A receber', v: d.soma(d.aReceber), c: 'kpi-amar' },
+          { l: '− Contas pendentes', v: -d.soma(d.pendentes), c: 'kpi-amar' },
+          { l: '= Saldo previsto', v: d.saldoPrev, total: true, c: cor }
+        ]);
+        break;
+    }
+    const t = document.getElementById('kpi-total');
+    t.className = cor; t.textContent = brl(total);
+    document.getElementById('kpi-corpo').innerHTML = corpo;
+    // avisa se a lista não bate com o cartão da tela
+    if (valorCard != null && Math.abs(valorCard - total) > 0.009) {
+      const av = document.getElementById('kpi-aviso');
+      av.textContent = `⚠️ O cartão da tela mostra ${brl(valorCard)}; a lista soma ${brl(total)}. Pode haver lançamentos de outros meses (ex.: atrasados) no cartão.`;
+      av.style.display = 'block';
+    }
+  }).catch(() => {
+    document.getElementById('kpi-corpo').innerHTML = '<div class="kpi-vazio">❌ Não consegui carregar os dados.</div>';
+  });
+}
+
+function acharCard(alvo) {
+  let el = alvo;
+  for (let i = 0; el && el !== document.body && i < 8; i++, el = el.parentElement) {
+    const txt = (el.textContent || '').trim();
+    if (txt.length > 220 || (txt.match(/R\$/g) || []).length > 1) return null;
+    const tipo = tipoCard(txt.split('\n')[0].slice(0, 40)) || tipoCard(txt.slice(0, 22));
+    if (tipo && /R\$/.test(txt) && txt.toLowerCase().indexOf('r$') > 3) return { el, tipo };
+  }
+  return null;
+}
+
+function lerValorCard(card) {
+  const m = (card.textContent || '').match(/(-|−)?\s*R\$\s*(-|−)?\s*([\d.]+,\d{2})/);
+  if (!m) return null;
+  const x = parseFloat(m[3].replace(/\./g, '').replace(',', '.'));
+  return (m[1] || m[2]) ? -x : x;
+}
+
+function fechar() { document.getElementById('kpi-overlay').classList.remove('aberto'); }
+
+document.addEventListener('mouseover', e => {
+  const c = acharCard(e.target);
+  if (c) c.el.style.cursor = 'pointer';
+});
+document.addEventListener('click', e => {
+  if (e.target.closest('#kpi-overlay')) return;
+  const c = acharCard(e.target);
+  const mes = mesVisivel();
+  if (!c || !mes) return;
+  abrir(c.tipo, mes, lerValorCard(c.el));
+});
+document.getElementById('kpi-fechar').addEventListener('click', fechar);
+document.getElementById('kpi-overlay').addEventListener('click', e => { if (e.target.id === 'kpi-overlay') fechar(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
+</script>
+<!-- ===== FIM DOS KPIs CLICÁVEIS ===== -->
+
 </body>
 </html>
