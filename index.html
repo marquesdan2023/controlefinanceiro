@@ -1137,7 +1137,7 @@ function iniciarApp() {
   } catch { localStorage.removeItem('fb_config_financeiro'); }
 })();
 </script>
-<!-- ===== KPIs CLICÁVEIS (bloco independente) ===== -->
+<!-- ===== EXTRAS DASHBOARD (KPIs + Backup + Alertas) ===== -->
 <style>
   .summary-card { cursor: pointer; transition: transform .15s, box-shadow .15s; }
   .summary-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
@@ -1164,6 +1164,25 @@ function iniciarApp() {
   #kpi-rodape { padding: 12px 20px; border-top: 1px solid var(--border, #2e3248); text-align: right; }
   #kpi-fechar { background: var(--surface2, #222535); color: var(--text, #e8eaf0); border: 1px solid var(--border, #2e3248); border-radius: 8px; padding: 8px 18px; cursor: pointer; font-family: inherit; font-size: .95rem; }
   .kpi-verde { color: #2dd4a0; } .kpi-verm { color: #f06a6a; } .kpi-amar { color: #f5c842; } .kpi-azul { color: #5b8cff; }
+
+  #ex-banner { margin: 10px auto; max-width: 1200px; padding: 10px 16px; border-radius: 10px; font-size: .9rem; cursor: pointer; display: none; border: 1px solid; }
+  #ex-banner.vermelho { background: rgba(240,106,106,.15); border-color: #f06a6a; }
+  #ex-banner.amarelo { background: rgba(245,200,66,.15); border-color: #f5c842; }
+  #ex-backup-btn { position: fixed; right: 16px; bottom: 16px; z-index: 9999; background: var(--surface2, #222535); color: var(--text, #e8eaf0); border: 1px solid var(--border, #2e3248); border-radius: 999px; padding: 8px 14px; cursor: pointer; font-family: inherit; font-size: .85rem; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  .ex-btn { display: block; width: 100%; margin: 8px 0; padding: 12px; border-radius: 10px; border: 1px solid var(--border, #2e3248); background: var(--surface2, #222535); color: var(--text, #e8eaf0); cursor: pointer; font-family: inherit; font-size: .95rem; text-align: left; }
+  .ex-btn:hover { border-color: #5b8cff; }
+  .ex-nota { font-size: .8rem; color: var(--text-muted, #7a7f9a); margin-top: 10px; }
+
+  #ex-faixas { margin: 12px 0; }
+  .ex-faixas-titulo { font-weight: 700; margin-bottom: 8px; }
+  .ex-faixas-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .ex-faixa { background: var(--surface, #1a1d27); border: 1px solid var(--border, #2e3248); border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: transform .15s; }
+  .ex-faixa:hover { transform: translateY(-2px); }
+  .ex-faixa.atual { border-color: #5b8cff; box-shadow: 0 0 0 1px #5b8cff; }
+  .ex-f-nome { font-weight: 700; margin-bottom: 8px; }
+  .ex-f-tag { font-size: .7rem; background: #5b8cff; color: #fff; border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+  .ex-f-linha { display: flex; justify-content: space-between; padding: 3px 0; font-size: .92rem; }
+  .ex-f-saldo { border-top: 1px solid var(--border, #2e3248); margin-top: 6px; padding-top: 8px; font-weight: 700; }
 </style>
 
 <div id="kpi-overlay">
@@ -1180,8 +1199,8 @@ function iniciarApp() {
 </div>
 
 <script type="module">
-import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, getDocs, doc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const MESES = ['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 const semAcento = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -1190,14 +1209,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&l
 const fmtDia = d => d ? d.split('-').reverse().slice(0, 2).join('/') : '';
 const diaEf = t => (t.pago && t.dataPagamento) ? t.dataPagamento : (t.dataPrevista || t.data);
 
-let kpiDb = null;
 function getDb() {
-  if (kpiDb) return kpiDb;
-  const cfg = JSON.parse(localStorage.getItem('fb_config_financeiro') || 'null');
-  if (!cfg) throw new Error('Firebase não configurado');
-  const app = getApps().find(a => a.name === 'kpi') || initializeApp(cfg, 'kpi');
-  kpiDb = getFirestore(app);
-  return kpiDb;
+  const app = getApps().find(a => a.name === '[DEFAULT]');
+  if (!app) throw new Error('Firebase ainda não conectado');
+  return getFirestore(app);
 }
 
 function mesVisivel() {
@@ -1370,8 +1385,237 @@ document.addEventListener('click', e => {
 document.getElementById('kpi-fechar').addEventListener('click', fechar);
 document.getElementById('kpi-overlay').addEventListener('click', e => { if (e.target.id === 'kpi-overlay') fechar(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
+
+// ======== MODAL GENÉRICO ========
+function abrirLivre(titulo, sub, totalTxt, cor, corpo) {
+  document.getElementById('kpi-overlay').classList.add('aberto');
+  document.getElementById('kpi-titulo').textContent = titulo;
+  document.getElementById('kpi-mes').textContent = sub || '';
+  const t = document.getElementById('kpi-total');
+  t.className = cor || ''; t.textContent = totalTxt || '';
+  document.getElementById('kpi-aviso').style.display = 'none';
+  document.getElementById('kpi-corpo').innerHTML = corpo;
+}
+
+async function lerTudo() {
+  const db = getDb();
+  const [f, c] = await Promise.all([getDocs(collection(db, 'financeiro')), getDocs(collection(db, 'caixa'))]);
+  const fin = [], cx = [];
+  f.forEach(d => fin.push({ id: d.id, ...d.data() }));
+  c.forEach(d => cx.push({ id: d.id, ...d.data() }));
+  return { fin, cx };
+}
+
+// ======== #7 ALERTA DE VENCIMENTOS ========
+const pad = n => String(n).padStart(2, '0');
+const hojeStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const diffDias = (a, b) => Math.round((new Date(a + 'T00:00:00') - new Date(b + 'T00:00:00')) / 86400000);
+let alertaItens = [];
+
+function criarBanner() {
+  let b = document.getElementById('ex-banner');
+  if (b) return b;
+  b = document.createElement('div');
+  b.id = 'ex-banner';
+  const header = document.querySelector('header');
+  if (header) header.insertAdjacentElement('afterend', b);
+  else (document.getElementById('app') || document.body).prepend(b);
+  b.addEventListener('click', mostrarAlertas);
+  return b;
+}
+
+async function atualizarAlertas() {
+  const { fin } = await lerTudo();
+  cacheFin = fin;
+  try { renderFaixas(true); } catch {}
+  const hoje = hojeStr();
+  alertaItens = fin.filter(t => t.tipo === 'saida' && !t.pago).map(t => {
+    const dia = t.dataPrevista || t.data;
+    return { ...t, _dia: dia, _dif: diffDias(dia, hoje) };
+  }).filter(t => t._dia && t._dif <= 3).sort((a, b) => a._dif - b._dif);
+  const soma = l => l.reduce((s, t) => s + (Number(t.valor) || 0), 0);
+  const atras = alertaItens.filter(t => t._dif < 0), hj = alertaItens.filter(t => t._dif === 0), prox = alertaItens.filter(t => t._dif > 0);
+  const b = criarBanner();
+  if (!alertaItens.length) { b.style.display = 'none'; return; }
+  const partes = [];
+  if (atras.length) partes.push(`🔴 ${atras.length} atrasada(s): ${brl(soma(atras))}`);
+  if (hj.length) partes.push(`🟠 Vence hoje: ${hj.length} (${brl(soma(hj))})`);
+  if (prox.length) partes.push(`🟡 Próximos 3 dias: ${prox.length} (${brl(soma(prox))})`);
+  b.className = (atras.length || hj.length) ? 'vermelho' : 'amarelo';
+  b.style.display = 'block';
+  b.innerHTML = '<strong>⚠️ Vencimentos:</strong> ' + partes.join(' &nbsp;·&nbsp; ') + ' <span style="opacity:.7">(clique para ver)</span>';
+}
+
+function mostrarAlertas() {
+  const rot = t => t._dif < 0 ? `atrasada há ${-t._dif} dia(s)` : t._dif === 0 ? 'vence hoje' : `vence em ${t._dif} dia(s)`;
+  const total = alertaItens.reduce((s, t) => s + (Number(t.valor) || 0), 0);
+  const corpo = alertaItens.map(t => linhaItem(t, t._dif <= 0 ? 'kpi-verm' : 'kpi-amar', rot(t))).join('');
+  abrirLivre('⚠️ Vencimentos', 'Atrasadas, hoje e próximos 3 dias', brl(total), 'kpi-amar', corpo || '<div class="kpi-vazio">Nada vencendo.</div>');
+}
+
+// ======== #2 BACKUP ========
+function baixar(nome, texto, tipo) {
+  const blob = new Blob([texto], { type: tipo });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const carimbo = () => hojeStr();
+
+async function exportarJSON() {
+  const { fin, cx } = await lerTudo();
+  baixar(`backup-financeiro-${carimbo()}.json`, JSON.stringify({ versao: 1, geradoEm: new Date().toISOString(), financeiro: fin, caixa: cx }, null, 2), 'application/json');
+  localStorage.setItem('ex_ultimo_backup', carimbo());
+}
+
+async function exportarCSV() {
+  const { fin } = await lerTudo();
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const cab = ['tipo','descricao','valor','data','data_prevista','pago','data_pagamento','categoria','observacao'];
+  const linhas = fin.sort((a, b) => (a.data || '').localeCompare(b.data || '')).map(t => [
+    t.tipo, t.desc, String(Number(t.valor) || 0).replace('.', ','), t.data, t.dataPrevista || '', t.pago ? 'sim' : 'nao', t.dataPagamento || '', t.cat || '', t.obs || ''
+  ].map(q).join(';'));
+  baixar(`financeiro-${carimbo()}.csv`, '\ufeff' + [cab.join(';'), ...linhas].join('\r\n'), 'text/csv;charset=utf-8');
+}
+
+async function importarJSON(file) {
+  let dados;
+  try { dados = JSON.parse(await file.text()); } catch { alert('❌ Arquivo inválido.'); return; }
+  if (!dados || !Array.isArray(dados.financeiro)) { alert('❌ Este arquivo não parece um backup deste dashboard.'); return; }
+  const cx = Array.isArray(dados.caixa) ? dados.caixa : [];
+  if (!confirm(`Restaurar ${dados.financeiro.length} lançamento(s) e ${cx.length} registro(s) de caixa?\n\nItens com o mesmo ID serão sobrescritos. Nada será apagado.`)) return;
+  const db = getDb();
+  const tarefas = [
+    ...dados.financeiro.map(({ id, ...r }) => () => setDoc(doc(db, 'financeiro', id), r)),
+    ...cx.map(({ id, ...r }) => () => setDoc(doc(db, 'caixa', id), r))
+  ];
+  try {
+    for (let i = 0; i < tarefas.length; i += 20) await Promise.all(tarefas.slice(i, i + 20).map(f => f()));
+    alert('✅ Backup restaurado. A página vai recarregar.');
+    location.reload();
+  } catch (e) { alert('❌ Erro ao restaurar: ' + e.message); }
+}
+
+function abrirBackup() {
+  const ult = localStorage.getItem('ex_ultimo_backup');
+  abrirLivre('💾 Backup', ult ? 'Último backup baixado: ' + ult.split('-').reverse().join('/') : 'Você ainda não baixou nenhum backup', '', '', `
+    <button class="ex-btn" id="ex-b-json">⬇️ Baixar backup completo (JSON)<div class="ex-nota">Guarda tudo. É o arquivo usado para restaurar.</div></button>
+    <button class="ex-btn" id="ex-b-csv">📊 Baixar planilha (CSV, abre no Excel)<div class="ex-nota">Só para consulta. Não serve para restaurar.</div></button>
+    <button class="ex-btn" id="ex-b-imp">⬆️ Restaurar de um backup (JSON)<div class="ex-nota">Escolha um arquivo .json baixado aqui antes.</div></button>
+    <input type="file" id="ex-b-file" accept=".json,application/json" style="display:none">
+    <div class="ex-nota">Dica: baixe um backup uma vez por mês e guarde no Google Drive.</div>`);
+  document.getElementById('ex-b-json').onclick = () => exportarJSON().then(abrirBackup).catch(() => alert('❌ Erro ao exportar'));
+  document.getElementById('ex-b-csv').onclick = () => exportarCSV().catch(() => alert('❌ Erro ao exportar'));
+  document.getElementById('ex-b-imp').onclick = () => document.getElementById('ex-b-file').click();
+  document.getElementById('ex-b-file').onchange = e => { if (e.target.files[0]) importarJSON(e.target.files[0]); };
+}
+
+(function criarBotaoBackup() {
+  const b = document.createElement('button');
+  b.id = 'ex-backup-btn'; b.textContent = '💾 Backup';
+  b.addEventListener('click', abrirBackup);
+  document.body.appendChild(b);
+})();
+
+// ======== FAIXAS DE 10 DIAS (1-10, 11-20, 21-fim) ========
+let cacheFin = null, faixaKeyRender = null;
+function ultimoDia(key) { const [y, m] = key.split('-').map(Number); return new Date(y, m, 0).getDate(); }
+function faixasDoMes(key) {
+  const u = ultimoDia(key);
+  return [{ a: 1, b: 10, n: 'Dia 1 a 10' }, { a: 11, b: 20, n: 'Dia 11 a 20' }, { a: 21, b: u, n: `Dia 21 a ${u}` }];
+}
+function dadosFaixa(key, f) {
+  const dia = t => parseInt(t._dia.substring(8, 10), 10);
+  const itens = (cacheFin || []).filter(t => t.tipo === 'entrada' || t.tipo === 'saida')
+    .map(t => ({ ...t, _dia: diaEf(t) }))
+    .filter(t => t._dia && t._dia.substring(0, 7) === key && dia(t) >= f.a && dia(t) <= f.b)
+    .sort((x, y) => x._dia.localeCompare(y._dia) || (x.desc || '').localeCompare(y.desc || ''));
+  const soma = l => l.reduce((s, t) => s + (Number(t.valor) || 0), 0);
+  const entradas = itens.filter(t => t.tipo === 'entrada'), contas = itens.filter(t => t.tipo === 'saida');
+  return {
+    entradas, contas, totE: soma(entradas), totC: soma(contas),
+    recebido: soma(entradas.filter(t => t.pago)), pago: soma(contas.filter(t => t.pago))
+  };
+}
+function garantirPainelFaixas() {
+  let p = document.getElementById('ex-faixas');
+  if (p && p.isConnected) return p;
+  if (!p) { p = document.createElement('div'); p.id = 'ex-faixas'; faixaKeyRender = null; }
+  let achado = null;
+  for (const d of document.querySelectorAll('#app div')) {
+    if (d.id === 'ex-faixas' || d.closest('#ex-faixas') || d.closest('#kpi-overlay')) continue;
+    const c = acharCard(d);
+    if (c && c.tipo === 'caixa') { achado = c.el; break; }
+  }
+  if (achado && achado.parentElement) achado.parentElement.insertAdjacentElement('afterend', p);
+  else {
+    const ref = document.getElementById('ex-banner') || document.querySelector('header');
+    if (ref) ref.insertAdjacentElement('afterend', p); else (document.getElementById('app') || document.body).prepend(p);
+  }
+  return p;
+}
+function renderFaixas(forcar) {
+  if (!cacheFin) return;
+  const mes = mesVisivel();
+  if (!mes) return;
+  const p = garantirPainelFaixas();
+  if (!forcar && faixaKeyRender === mes.key && p.childElementCount) return;
+  faixaKeyRender = mes.key;
+  const hoje = hojeStr();
+  const fx = faixasDoMes(mes.key);
+  p.innerHTML = `<div class="ex-faixas-titulo">📅 Por período do mês — ${esc(mes.nome)}</div><div class="ex-faixas-grid">` +
+    fx.map((f, i) => {
+      const d = dadosFaixa(mes.key, f);
+      const saldo = d.totE - d.totC;
+      const atual = hoje.substring(0, 7) === mes.key && +hoje.substring(8, 10) >= f.a && +hoje.substring(8, 10) <= f.b;
+      return `<div class="ex-faixa ${atual ? 'atual' : ''}" data-i="${i}">
+        <div class="ex-f-nome">📆 ${f.n}${atual ? ' <span class="ex-f-tag">hoje</span>' : ''}</div>
+        <div class="ex-f-linha"><span>⬆️ Entradas</span><b class="kpi-verde">${brl(d.totE)}</b></div>
+        <div class="ex-f-linha"><span>⬇️ Contas</span><b class="kpi-verm">${brl(d.totC)}</b></div>
+        <div class="ex-f-linha ex-f-saldo"><span>Saldo do período</span><b class="${saldo < 0 ? 'kpi-verm' : 'kpi-verde'}">${brl(saldo)}</b></div>
+        <div class="ex-nota">${d.entradas.length} entrada(s) · ${d.contas.length} conta(s)</div>
+      </div>`;
+    }).join('') + '</div>';
+  p.querySelectorAll('.ex-faixa').forEach(el => el.addEventListener('click', () => abrirFaixa(+el.dataset.i)));
+}
+function abrirFaixa(i) {
+  const mes = mesVisivel();
+  if (!mes || !cacheFin) return;
+  const f = faixasDoMes(mes.key)[i];
+  const d = dadosFaixa(mes.key, f);
+  const st = (t, pg, np) => t.pago ? '✓ ' + pg + (t.dataPagamento ? ' em ' + fmtDia(t.dataPagamento) : '') : np;
+  const bloco = (tit, lista, tot, cor, pg, np) => `<div class="kpi-sub" style="margin:12px 0 4px;font-weight:700;display:flex;justify-content:space-between;"><span>${tit}</span><span class="${cor}">${brl(tot)}</span></div>` +
+    (lista.length ? lista.map(t => linhaItem(t, cor, st(t, pg, np))).join('') : '<div class="kpi-vazio">Nenhum lançamento.</div>');
+  const saldo = d.totE - d.totC;
+  abrirLivre('📆 ' + f.n, mes.nome, 'Saldo do período: ' + brl(saldo), saldo < 0 ? 'kpi-verm' : 'kpi-verde',
+    bloco('⬆️ Entradas', d.entradas, d.totE, 'kpi-verde', 'recebido', 'a receber') +
+    bloco('⬇️ Contas', d.contas, d.totC, 'kpi-verm', 'pago', 'pendente'));
+}
+let obsT;
+new MutationObserver(() => {
+  clearTimeout(obsT);
+  obsT = setTimeout(() => { try { renderFaixas(false); } catch {} }, 400);
+}).observe(document.body, { childList: true, subtree: true, characterData: true });
+
+// ======== INICIAR ALERTAS QUANDO O APP ESTIVER PRONTO ========
+let tentativas = 0;
+const espera = setInterval(async () => {
+  tentativas++;
+  const app = document.getElementById('app');
+  const pronto = getApps().some(a => a.name === '[DEFAULT]') && app && app.style.display !== 'none';
+  if (pronto) {
+    try { await atualizarAlertas(); clearInterval(espera); setInterval(() => atualizarAlertas().catch(() => {}), 300000); } catch {}
+  }
+  if (tentativas > 60) clearInterval(espera);
+}, 2000);
+let deb;
+document.addEventListener('click', e => {
+  if (!e.target.closest('button') || e.target.closest('#kpi-overlay') || e.target.id === 'ex-backup-btn') return;
+  clearTimeout(deb); deb = setTimeout(() => atualizarAlertas().catch(() => {}), 2500);
+});
 </script>
-<!-- ===== FIM DOS KPIs CLICÁVEIS ===== -->
+<!-- ===== FIM DOS EXTRAS DASHBOARD ===== -->
 
 </body>
 </html>
