@@ -1282,6 +1282,30 @@ function linhaItem(t, cor, status) {
   </div>`;
 }
 
+function corpoGastosDet(lista) {
+  if (!lista.length) return '<div class="kpi-vazio">Nenhum gasto neste mês.</div>';
+  const tot = lista.reduce((s, t) => s + (Number(t.valor) || 0), 0);
+  const cats = {}, dias = {};
+  lista.forEach(t => {
+    const c = t.cat || 'Outros', d = t._dia || t.data || '';
+    (cats[c] = cats[c] || []).push(t);
+    (dias[d] = dias[d] || []).push(t);
+  });
+  const som = l => l.reduce((s, t) => s + (Number(t.valor) || 0), 0);
+  const item = (t, mostrarCat, mostrarDia) => `<div class="kpi-item"><div style="display:flex;gap:10px;"><div class="kpi-dia">${mostrarDia ? fmtDia(t._dia) : ''}</div><div><div class="kpi-desc">${esc(t.desc)}</div>${mostrarCat && t.cat ? `<div class="kpi-sub">🏷️ ${esc(t.cat)}</div>` : ''}${t.obs ? `<div class="kpi-obs">${esc(t.obs)}</div>` : ''}</div></div><div class="kpi-val kpi-verm">${brl(Number(t.valor) || 0)}</div></div>`;
+  const porCat = Object.entries(cats).sort((a, b) => som(b[1]) - som(a[1])).map(([c, l]) => {
+    const v = som(l), pct = tot ? (v / tot * 100).toFixed(1).replace('.', ',') : '0';
+    return `<details style="margin:0 0 6px;"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border,#2e3248);font-weight:700;"><span>🏷️ ${esc(c)} <span class="kpi-sub" style="display:inline;font-weight:400;">· ${l.length} lançamento(s) · ${pct}%</span></span><span class="kpi-verm">${brl(v)}</span></summary>${l.slice().sort((a, b) => (a._dia || '').localeCompare(b._dia || '')).map(t => item(t, false, true)).join('')}</details>`;
+  }).join('');
+  const porDia = Object.entries(dias).sort((a, b) => a[0].localeCompare(b[0])).map(([d, l]) =>
+    `<div style="margin:12px 0 2px;display:flex;justify-content:space-between;font-weight:700;"><span>📅 ${fmtDia(d)}</span><span class="kpi-verm">${brl(som(l))}</span></div>` + l.map(t => item(t, true, false)).join('')).join('');
+  const btn = 'padding:6px 12px;border-radius:8px;border:1px solid var(--border,#2e3248);background:transparent;color:inherit;cursor:pointer;font-weight:600;';
+  return `<div style="display:flex;gap:8px;margin-bottom:8px;">
+    <button style="${btn}" onclick="document.getElementById('gd-cat').style.display='';document.getElementById('gd-dia').style.display='none'">🏷️ Por categoria</button>
+    <button style="${btn}" onclick="document.getElementById('gd-cat').style.display='none';document.getElementById('gd-dia').style.display=''">📅 Por data</button></div>
+    <div id="gd-cat">${porCat}</div><div id="gd-dia" style="display:none">${porDia}</div>`;
+}
+
 function listaOuVazio(lista, cor, rotulo) {
   if (!lista.length) return '<div class="kpi-vazio">Nenhum lançamento neste mês.</div>';
   return lista.map(t => linhaItem(t, cor, rotulo(t))).join('');
@@ -1317,7 +1341,7 @@ function abrir(tipo, mes, valorCard) {
         corpo = listaOuVazio(d.aReceber, 'kpi-amar', t => t.dataPrevista ? 'previsto ' + fmtDia(t.dataPrevista) : 'vence ' + fmtDia(t.data)); break;
       case 'gastos':
         total = d.soma(d.gastos); cor = 'kpi-verm';
-        corpo = listaOuVazio(d.gastos, 'kpi-verm', () => ''); break;
+        corpo = corpoGastosDet(d.gastos); break;
       case 'pagas':
         total = d.soma(d.pagas); cor = 'kpi-verm';
         corpo = listaOuVazio(d.pagas, 'kpi-verm', st); break;
