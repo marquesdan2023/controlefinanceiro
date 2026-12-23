@@ -222,23 +222,24 @@ input:focus,select:focus{border-color:var(--blue)}
   <div class="aba" id="aba-resumo">
     <div class="summary-grid">
       <div class="summary-card"><div class="label">Caixa inicial</div><div class="value green" id="total-caixa">R$ 0,00</div><div class="hint">valor com que o mês começou</div></div>
-      <div class="summary-card"><div class="label">Total recebido</div><div class="value green" id="total-entradas">R$ 0,00</div><div class="hint">já caiu na conta</div></div>
-      <div class="summary-card"><div class="label">A receber</div><div class="value yellow" id="total-entradas-pend">R$ 0,00</div><div class="hint">ainda não marcado como recebido</div></div>
-      <div class="summary-card"><div class="label">Contas pagas</div><div class="value red" id="total-saidas-pagas">R$ 0,00</div><div class="hint">já saiu da conta</div></div>
-      <div class="summary-card"><div class="label">Contas pendentes</div><div class="value yellow" id="total-saidas-pendentes">R$ 0,00</div><div class="hint">ainda a pagar</div></div>
-      <div class="summary-card"><div class="label">Saldo real (em conta)</div><div class="value purple" id="saldo">R$ 0,00</div><div class="hint">só o que já entrou e saiu (inclui gastos)</div></div>
-      <div class="summary-card"><div class="label">Saldo previsto</div><div class="value blue" id="saldo-prev">R$ 0,00</div><div class="hint">se tudo for recebido e pago</div></div>
+      <div class="summary-card"><div class="label">Total recebido</div><div class="value green" id="total-entradas">R$ 0,00</div><div class="hint">tudo que entrou na conta</div></div>
+      <div class="summary-card"><div class="label">Total gasto</div><div class="value red" id="total-gasto">R$ 0,00</div><div class="hint">tudo que saiu da conta</div></div>
+      <div class="summary-card" style="display:none"><div class="label">A receber</div><div class="value yellow" id="total-entradas-pend">R$ 0,00</div><div class="hint">ainda não marcado como recebido</div></div>
+      <div class="summary-card" style="display:none"><div class="label">Contas pagas</div><div class="value red" id="total-saidas-pagas">R$ 0,00</div><div class="hint">já saiu da conta</div></div>
+      <div class="summary-card" style="display:none"><div class="label">Contas pendentes</div><div class="value yellow" id="total-saidas-pendentes">R$ 0,00</div><div class="hint">ainda a pagar</div></div>
+      <div class="summary-card"><div class="label">Saldo real (em conta)</div><div class="value purple" id="saldo">R$ 0,00</div><div class="hint">caixa + recebido − gasto (igual ao saldo do banco)</div></div>
+      <div class="summary-card" style="display:none"><div class="label">Saldo previsto</div><div class="value blue" id="saldo-prev">R$ 0,00</div><div class="hint">se tudo for recebido e pago</div></div>
     </div>
 
     <div class="res-grid">
       <div class="res-card" onclick="window._aba('recebimentos')"><h3>⬆️ Recebimentos do mês</h3><div id="rs-rec"></div></div>
-      <div class="res-card" onclick="window._aba('contas')"><h3>⬇️ Contas do mês</h3><div id="rs-con"></div></div>
+      <div class="res-card" style="display:none" onclick="window._aba('contas')"><h3>⬇️ Contas do mês</h3><div id="rs-con"></div></div>
       <div class="res-card" onclick="window._aba('gastos')"><h3>💸 Gastos do mês</h3><div id="rs-gas"></div></div>
-      <div class="res-card" onclick="window._aba('investimentos')"><h3>📈 Investimentos</h3><div id="rs-inv"></div></div>
-      <div class="res-card" onclick="window._aba('parceladas')"><h3>🔁 Contas parceladas</h3><div id="rs-par"></div></div>
-      <div class="res-card" onclick="window._aba('atrasadas')"><h3>🔴 Contas atrasadas</h3><div id="rs-atr"></div></div>
-      <div class="res-card" onclick="window._aba('projecao')"><h3>📅 Projeção do mês</h3><div id="rs-pro"></div></div>
-      <div class="res-card" onclick="window._aba('vencimentos')"><h3>🗓️ Próximos vencimentos</h3><div id="rs-ven"></div></div>
+      <div class="res-card" style="display:none" onclick="window._aba('investimentos')"><h3>📈 Investimentos</h3><div id="rs-inv"></div></div>
+      <div class="res-card" style="display:none" onclick="window._aba('parceladas')"><h3>🔁 Contas parceladas</h3><div id="rs-par"></div></div>
+      <div class="res-card" style="display:none" onclick="window._aba('atrasadas')"><h3>🔴 Contas atrasadas</h3><div id="rs-atr"></div></div>
+      <div class="res-card" style="display:none" onclick="window._aba('projecao')"><h3>📅 Projeção do mês</h3><div id="rs-pro"></div></div>
+      <div class="res-card" style="display:none" onclick="window._aba('vencimentos')"><h3>🗓️ Próximos vencimentos</h3><div id="rs-ven"></div></div>
     </div>
   </div>
 
@@ -944,7 +945,7 @@ function renderResumo(c) {
   const topCat = Object.entries(porCat).sort((a, b) => b[1] - a[1])[0];
   $('rs-gas').innerHTML = gastos.length
     ? row('Total gasto', fmt(gas), 'red') + row('Quantidade', `${gastos.length} gasto(s)`)
-      + (topCat ? row('Maior categoria', `${esc(topCat[0])} · ${fmt(topCat[1])}`) : '')
+      + Object.entries(porCat).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([c, v]) => row(esc(c), fmt(v), 'red')).join('')
     : vazio('Nenhum gasto neste mês.');
 
   const plan = invest.filter(i => !i.pago).reduce((s, i) => s + i.valor, 0);
@@ -1000,8 +1001,10 @@ function renderAll() {
   $('total-entradas-pend').textContent = fmt(arec);
   $('total-saidas-pagas').textContent = fmt(pag);
   $('total-saidas-pendentes').textContent = fmt(pend);
-  $('saldo').textContent = fmtS(saldoReal);
-  $('saldo').className = 'value ' + (saldoReal >= 0 ? 'purple' : 'red');
+  const saldoExtrato = caixaInicial + rec - gas;
+  $('total-gasto').textContent = fmt(gas);
+  $('saldo').textContent = fmtS(saldoExtrato);
+  $('saldo').className = 'value ' + (saldoExtrato >= 0 ? 'purple' : 'red');
   $('saldo-prev').textContent = fmtS(saldoPrev);
   $('saldo-prev').className = 'value ' + (saldoPrev >= 0 ? 'blue' : 'red');
 
@@ -1229,6 +1232,7 @@ function tipoCard(label) {
   if (l.includes('caixa inicial')) return 'caixa';
   if (l.includes('total recebido')) return 'recebido';
   if (l.includes('a receber')) return 'areceber';
+  if (l.includes('total gasto')) return 'gastos';
   if (l.includes('contas pagas')) return 'pagas';
   if (l.includes('contas pendentes')) return 'pendentes';
   if (l.includes('saldo real') || l.includes('saldo atual')) return 'saldoreal';
@@ -1257,7 +1261,7 @@ async function carregarMes(key) {
   const pagas     = itens.filter(t => t.tipo === 'saida' && t.pago);
   const pendentes = itens.filter(t => t.tipo === 'saida' && !t.pago);
   const gastos    = itens.filter(t => t.tipo === 'gasto');
-  const saldoReal = caixa + soma(recebidos) - soma(pagas) - soma(gastos);
+  const saldoReal = caixa + soma(recebidos) - soma(gastos);
   const saldoPrev = saldoReal + soma(aReceber) - soma(pendentes);
   return { caixa, recebidos, aReceber, pagas, pendentes, gastos, soma, saldoReal, saldoPrev };
 }
@@ -1294,7 +1298,7 @@ function abrir(tipo, mes, valorCard) {
   document.getElementById('kpi-corpo').innerHTML = '<div class="kpi-vazio">Carregando…</div>';
   document.getElementById('kpi-total').textContent = '';
   document.getElementById('kpi-aviso').style.display = 'none';
-  const titulos = { caixa:'💵 Caixa inicial', recebido:'✅ Total recebido', areceber:'⏳ A receber', pagas:'💸 Contas pagas', pendentes:'🕒 Contas pendentes', saldoreal:'🏦 Saldo real (em conta)', saldoprev:'🔮 Saldo previsto' };
+  const titulos = { caixa:'💵 Caixa inicial', recebido:'✅ Total recebido', areceber:'⏳ A receber', gastos:'💸 Total gasto', pagas:'💸 Contas pagas', pendentes:'🕒 Contas pendentes', saldoreal:'🏦 Saldo real (em conta)', saldoprev:'🔮 Saldo previsto' };
   document.getElementById('kpi-titulo').textContent = titulos[tipo];
 
   carregarMes(mes.key).then(d => {
@@ -1311,6 +1315,9 @@ function abrir(tipo, mes, valorCard) {
       case 'areceber':
         total = d.soma(d.aReceber); cor = 'kpi-amar';
         corpo = listaOuVazio(d.aReceber, 'kpi-amar', t => t.dataPrevista ? 'previsto ' + fmtDia(t.dataPrevista) : 'vence ' + fmtDia(t.data)); break;
+      case 'gastos':
+        total = d.soma(d.gastos); cor = 'kpi-verm';
+        corpo = listaOuVazio(d.gastos, 'kpi-verm', () => ''); break;
       case 'pagas':
         total = d.soma(d.pagas); cor = 'kpi-verm';
         corpo = listaOuVazio(d.pagas, 'kpi-verm', st); break;
@@ -1322,7 +1329,6 @@ function abrir(tipo, mes, valorCard) {
         corpo = linhasResumo([
           { l: 'Caixa inicial', v: d.caixa },
           { l: '+ Total recebido', v: d.soma(d.recebidos), c: 'kpi-verde' },
-          { l: '− Contas pagas', v: -d.soma(d.pagas), c: 'kpi-verm' },
           { l: '− Gastos', v: -d.soma(d.gastos), c: 'kpi-verm' },
           { l: '= Saldo real', v: d.saldoReal, total: true, c: cor }
         ]) + (d.gastos.length ? '<div class="kpi-sub" style="margin:14px 0 4px;">Gastos do mês</div>' + d.gastos.map(t => linhaItem(t, 'kpi-verm', '')).join('') : '');
@@ -1527,12 +1533,12 @@ function faixasDoMes(key) {
 }
 function dadosFaixa(key, f) {
   const dia = t => parseInt(t._dia.substring(8, 10), 10);
-  const itens = (cacheFin || []).filter(t => t.tipo === 'entrada' || t.tipo === 'saida')
+  const itens = (cacheFin || []).filter(t => t.tipo === 'entrada' || t.tipo === 'gasto')
     .map(t => ({ ...t, _dia: diaEf(t) }))
     .filter(t => t._dia && t._dia.substring(0, 7) === key && dia(t) >= f.a && dia(t) <= f.b)
     .sort((x, y) => x._dia.localeCompare(y._dia) || (x.desc || '').localeCompare(y.desc || ''));
   const soma = l => l.reduce((s, t) => s + (Number(t.valor) || 0), 0);
-  const entradas = itens.filter(t => t.tipo === 'entrada'), contas = itens.filter(t => t.tipo === 'saida');
+  const entradas = itens.filter(t => t.tipo === 'entrada'), contas = itens.filter(t => t.tipo === 'gasto');
   return {
     entradas, contas, totE: soma(entradas), totC: soma(contas),
     recebido: soma(entradas.filter(t => t.pago)), pago: soma(contas.filter(t => t.pago))
@@ -1572,9 +1578,9 @@ function renderFaixas(forcar) {
       return `<div class="ex-faixa ${atual ? 'atual' : ''}" data-i="${i}">
         <div class="ex-f-nome">📆 ${f.n}${atual ? ' <span class="ex-f-tag">hoje</span>' : ''}</div>
         <div class="ex-f-linha"><span>⬆️ Entradas</span><b class="kpi-verde">${brl(d.totE)}</b></div>
-        <div class="ex-f-linha"><span>⬇️ Contas</span><b class="kpi-verm">${brl(d.totC)}</b></div>
+        <div class="ex-f-linha"><span>⬇️ Gastos</span><b class="kpi-verm">${brl(d.totC)}</b></div>
         <div class="ex-f-linha ex-f-saldo"><span>Saldo do período</span><b class="${saldo < 0 ? 'kpi-verm' : 'kpi-verde'}">${brl(saldo)}</b></div>
-        <div class="ex-nota">${d.entradas.length} entrada(s) · ${d.contas.length} conta(s)</div>
+        <div class="ex-nota">${d.entradas.length} entrada(s) · ${d.contas.length} gasto(s)</div>
       </div>`;
     }).join('') + '</div>';
   p.querySelectorAll('.ex-faixa').forEach(el => el.addEventListener('click', () => abrirFaixa(+el.dataset.i)));
@@ -1590,7 +1596,7 @@ function abrirFaixa(i) {
   const saldo = d.totE - d.totC;
   abrirLivre('📆 ' + f.n, mes.nome, 'Saldo do período: ' + brl(saldo), saldo < 0 ? 'kpi-verm' : 'kpi-verde',
     bloco('⬆️ Entradas', d.entradas, d.totE, 'kpi-verde', 'recebido', 'a receber') +
-    bloco('⬇️ Contas', d.contas, d.totC, 'kpi-verm', 'pago', 'pendente'));
+    bloco('⬇️ Gastos', d.contas, d.totC, 'kpi-verm', 'pago', 'pago'));
 }
 let obsT;
 new MutationObserver(() => {
