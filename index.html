@@ -326,6 +326,11 @@ input:focus,select:focus{border-color:var(--blue)}
       <div class="search-box"><span class="search-icon">🔍</span><input id="g-busca" placeholder="Pesquisar gasto..." oninput="window._renderGastos()"></div>
       <select id="g-filtro" onchange="window._renderGastos()" style="margin-bottom:8px"></select>
       <div class="search-count" id="g-count"></div>
+      <div style="display:flex;gap:8px;margin:6px 0 10px;flex-wrap:wrap;">
+        <button id="gv-cat" onclick="window._gVis='cat';window._renderGastos()" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#2e3248);cursor:pointer;font-weight:600;">🏷️ Por categoria</button>
+        <button id="gv-dia" onclick="window._gVis='dia';window._renderGastos()" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#2e3248);cursor:pointer;font-weight:600;">📅 Por data</button>
+        <button id="gv-lista" onclick="window._gVis='lista';window._renderGastos()" style="padding:6px 12px;border-radius:8px;border:1px solid var(--border,#2e3248);cursor:pointer;font-weight:600;">📋 Lista</button>
+      </div>
       <div class="tx-list" id="l-gastos"><div class="loading">Carregando...</div></div>
     </div>
   </div></div>
@@ -757,7 +762,23 @@ window._renderGastos = () => {
   if (cat) l = l.filter(t => (t.cat || 'Outros') === cat);
   if (q) l = l.filter(t => t.desc.toLowerCase().includes(q));
   $('g-count').textContent = (q || cat) ? `${l.length} de ${gastos.length} gasto(s) · ${fmt(l.reduce((s, t) => s + t.valor, 0))}` : '';
-  $('l-gastos').innerHTML = l.length ? l.map(linhaGasto).join('') : '<div class="empty">Nenhum gasto encontrado.</div>';
+  const som = x => x.reduce((s, t) => s + t.valor, 0);
+  const dd = t => (t.dataPagamento && t.pago) ? t.dataPagamento : (t.dataPrevista || t.data);
+  const vis = window._gVis || 'cat';
+  ['lista', 'cat', 'dia'].forEach(k => { const b = document.getElementById('gv-' + k); if (b) b.style.background = (k === vis) ? 'var(--blue,#5b8cff)' : 'transparent', b && (b.style.color = (k === vis) ? '#fff' : 'inherit'); });
+  if (!l.length) { $('l-gastos').innerHTML = '<div class="empty">Nenhum gasto encontrado.</div>'; return; }
+  const totL = som(l);
+  if (vis === 'lista') {
+    $('l-gastos').innerHTML = l.map(linhaGasto).join('');
+  } else if (vis === 'dia') {
+    const g = {}; l.forEach(t => (g[t.data] = g[t.data] || []).push(t));
+    $('l-gastos').innerHTML = Object.entries(g).sort((a, b) => a[0].localeCompare(b[0])).map(([d, x]) =>
+      `<details open style="margin-bottom:6px"><summary style="cursor:pointer;display:flex;justify-content:space-between;padding:8px 2px;font-weight:700;"><span>📅 ${formatarData(d)} <span class="muted" style="font-weight:400;font-size:.85rem">· ${x.length} gasto(s)</span></span><span class="red">${fmt(som(x))}</span></summary>${x.map(linhaGasto).join('')}</details>`).join('');
+  } else {
+    const g = {}; l.forEach(t => { const c = t.cat || 'Outros'; (g[c] = g[c] || []).push(t); });
+    $('l-gastos').innerHTML = Object.entries(g).sort((a, b) => som(b[1]) - som(a[1])).map(([c, x]) =>
+      `<details style="margin-bottom:6px"><summary style="cursor:pointer;display:flex;justify-content:space-between;padding:8px 2px;font-weight:700;"><span>🏷️ ${esc(c)} <span class="muted" style="font-weight:400;font-size:.85rem">· ${x.length} gasto(s) · ${(som(x) / totL * 100).toFixed(1).replace('.', ',')}%</span></span><span class="red">${fmt(som(x))}</span></summary>${x.slice().sort((a, b) => a.data.localeCompare(b.data)).map(linhaGasto).join('')}</details>`).join('');
+  }
 };
 
 // ── Listas de recebimentos e contas ──────────────────────────────────────────
